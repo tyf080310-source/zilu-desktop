@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>自律 · 专注桌面</title>
+  <link rel="stylesheet" href="./workspace.css">
+</head>
+<body>
+  <div class="veil" aria-hidden="true"></div>
+
+  <header class="corner" hidden>
+    <button class="exit" id="exit-btn" title="返回桌面 (Esc)">
+      <span>返回桌面</span><kbd>Esc</kbd>
+    </button>
+  </header>
+
+  <main class="stage">
+    <div class="clock-group">
+      <div class="hero-clock tabular" id="hero-clock">--:--</div>
+      <div class="hero-date" id="hero-date"></div>
+    </div>
+
+    <section class="finder" id="command-shell">
+      <div class="finder-bar">
+        <span class="finder-icon" id="search-icon"></span>
+        <input
+          id="search-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="搜索应用、网站或输入网址"
+          placeholder="搜索应用、网站或输入网址"
+        >
+        <button class="finder-clear hidden" id="clear-btn" aria-label="清空">✕</button>
+      </div>
+
+      <div class="finder-results hidden" id="results-drawer">
+        <div class="results-list" id="results-list"></div>
+        <div class="results-foot">
+          <span id="hint-text"></span>
+          <span class="state" id="status-text">安静搜索</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./icons.js"></script>
+  <script src="./workspace.js"></script>
+</body>
+</html>

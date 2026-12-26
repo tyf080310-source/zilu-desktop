@@ -1,0 +1,8 @@
+# 保留迁入版本的原始字节，避免不同工具自动改写换行。
+* -text
+*.exe binary
+*.png binary
+*.ico binary
+*.dll binary
+*.py diff=python
+*.cs diff=csharp

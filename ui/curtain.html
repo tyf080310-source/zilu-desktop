@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>自律 · 全屏搜索</title>
+  <link rel="stylesheet" href="./curtain.css">
+</head>
+<body>
+  <div class="ambient"></div>
+  <div class="grain"></div>
+
+  <button class="exit-pill" style="right:auto;left:24px" id="curtain-ai">AI 协作</button>
+  <button class="exit-pill" id="exit-btn" title="退出搜索 (Esc)">
+    <span>退出搜索</span>
+    <kbd>Esc</kbd>
+  </button>
+
+  <main class="stage">
+    <div class="clock-group">
+      <div class="status-tag" id="status-tag">
+        <span class="dot"></span>
+        <span id="status-text">安静搜索</span>
+      </div>
+      <div class="hero-clock tabular" id="hero-clock">--:--</div>
+      <div class="hero-date" id="hero-date"></div>
+    </div>
+
+    <section class="command-shell" id="command-shell">
+      <div class="search-bar">
+        <span class="search-icon" id="search-icon"></span>
+        <input
+          id="search-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="搜索应用、网站或输入网址…"
+        >
+        <button class="clear-btn hidden" id="clear-btn" aria-label="清空">✕</button>
+      </div>
+
+      <div class="results-drawer hidden" id="results-drawer">
+        <div class="results-list" id="results-list"></div>
+        <div class="drawer-footer">
+          <span class="hint-text" id="hint-text">↑ ↓ 选择 · ↵ 打开</span>
+          <div class="keycaps">
+            <span class="cap-item"><kbd>↑</kbd><kbd>↓</kbd>移动</span>
+            <span class="cap-item"><kbd>↵</kbd>打开</span>
+            <span class="cap-item"><kbd>Esc</kbd>退出</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./icons.js"></script>
+  <script src="./curtain.js"></script>
+</body>
+</html>

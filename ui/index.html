@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>自律</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-page="home">
+  <div class="app">
+    <header class="top">
+      <div class="brand" aria-label="自律">
+        <img class="brand-logo" id="brand-logo" src="./umbrella.svg" alt="">
+        <span class="brand-name">自律</span>
+      </div>
+      <div class="top-actions">
+        <button class="icon-round" id="theme-toggle" aria-label="切换浅色 / 深色主题" title="切换浅色 / 深色主题"></button>
+        <button class="icon-round" id="pwd-quick-btn" aria-label="密码保护" title="密码保护" aria-haspopup="dialog"></button>
+      </div>
+    </header>
+
+    <main class="stage" id="view-container"></main>
+
+    <nav class="dock" id="nav-list" aria-label="主导航"></nav>
+  </div>
+
+  <!-- Modal Portal -->
+  <div class="modal-backdrop hidden" id="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" id="modal-card"></div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="./icons.js"></script>
+  <script src="./art.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

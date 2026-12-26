@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>自律 · 标签栏</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;justify-content:center;align-items:flex-end;background:#12110f;color:#f1efe8;font:12.5px 'Segoe UI Variable Text','Segoe UI','Noto Sans SC','Microsoft YaHei UI',sans-serif;-webkit-font-smoothing:antialiased;user-select:none;overflow:hidden}
+.dock{position:relative;display:flex;align-items:center;gap:4px;height:38px;max-width:calc(100vw - 32px);margin-bottom:5px;padding:4px 6px;border-radius:999px;background:#1b1b18;border:1px solid rgba(241,239,232,.10);box-shadow:0 12px 30px -12px rgba(0,0,0,.7)}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:#aba9a0;white-space:nowrap;cursor:pointer;font:inherit;flex:none;transition:background .14s ease,color .14s ease}
+button:hover{background:#262622;color:#f1efe8}
+button:focus-visible{outline:1px solid #d2b98e;outline-offset:-1px}
+button:disabled{opacity:.58;cursor:default}
+#search{color:#d2b98e;border:1px solid rgba(210,185,142,.26);padding:0 12px}
+#search:hover{background:rgba(210,185,142,.09);color:#e9d6b4}
+#search svg{width:13px;height:13px}
+#tabs{display:flex;align-items:center;gap:3px;overflow:auto;scrollbar-width:none;flex:0 1 auto;max-width:52vw;min-width:0}
+#tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;display:flex;align-items:center;flex:none;height:30px;border-radius:999px;background:transparent;color:#c7c5bc;overflow:hidden}
+.tab:hover{background:#262622}
+.tab.active{background:#292924;color:#f1efe8;box-shadow:inset 0 -2px 0 #d2b98e}
+.tab .name{display:inline-flex;align-items:center;max-width:164px;padding:0 4px 0 12px;overflow:hidden;font:inherit;color:inherit}
+.tab .name .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tab .remove{padding:0 8px 0 2px;height:30px;color:#7c7a73;font-size:13px;line-height:1;border-radius:0}
+.tab .remove:hover{color:#f1efe8;background:transparent}
+.mark{display:inline-block;flex:none;width:6px;height:6px;margin-right:3px;border-radius:50%;border:1px solid #5d5c56;background:transparent}
+.tab[data-state="回答中"] .mark{background:#77a6f0;border-color:transparent;animation:breathe 1.8s ease-in-out infinite}
+.tab[data-state="已回复"] .mark{background:#79c99c;border-color:transparent}
+.tab[data-state="请检查"] .mark{background:#e0a45a;border-color:transparent}
+.tab[data-state="异常"] .mark{background:#de7c68;border-color:transparent}
+.tab[data-state]:not([data-state=""]) .mark{width:7px;height:7px;margin-right:3px}
+@keyframes breathe{50%{opacity:.4;box-shadow:0 0 0 4px rgba(119,166,240,.16)}}
+.meter{position:absolute;left:10px;right:10px;bottom:0;height:2.5px;background:#77a6f0;opacity:.9;transition:width .6s linear;pointer-events:none}
+#empty{color:#99978e;font-size:11.5px;padding:0 8px;white-space:nowrap}
+#notice{max-width:21vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d9bd91;font-size:11.5px}
+#notice:empty{display:none}
+#feedback{position:absolute;left:5px;max-width:calc(100% - 94px);text-align:center;padding:0 6px;line-height:30px;background:#292720;color:#f3deb9;border-radius:99px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none}
+#lock,#recall{color:#e3c99d}
+#lock{padding:0 10px;gap:5px}
+#lock[aria-pressed="true"]{background:#d2b98e;color:#221e17}
+#lock[aria-pressed="true"]:hover{background:#e1c9a1}
+#lock[aria-pressed="true"]:focus-visible{outline-color:#28241e}
+#lock[data-empty="true"]{color:#aba9a0}
+#lock svg,#recall svg,.tab svg{width:15px;height:15px;flex:none}
+#lock-count{font-variant-numeric:tabular-nums;font-size:12px;font-weight:600}
+#recall{width:30px;padding:0;background:rgba(210,185,142,.1)}
+@media(min-width:760px){
+ #recall{width:auto;padding:0 10px;gap:5px}
+ #recall::after{content:"回到布局"}
+}
+#recall:hover{background:rgba(210,185,142,.2)}
+#recall svg{width:17px;height:17px}
+.tab.locked svg{width:12px;height:12px;color:#d2b98e}
+.tab.locked[data-state=""] .mark{display:none}
+#ai{color:#aba9a0}
+#ai.on{color:#d2b98e;background:rgba(210,185,142,.08)}
+#exit{color:#cfcdc4}
+#prev,#next{padding:0 6px;font-size:16px;color:#a3a197;line-height:1;height:26px}
+#sep{width:1px;height:16px;background:rgba(241,239,232,.12);margin:0 2px;flex:none}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.tab .mark{animation:none!important}}
+@media(max-width:750px){
+ .dock{max-width:calc(100vw - 12px);gap:2px;padding:4px 5px}
+ .tab .name{max-width:96px;padding-left:9px}
+ #search,#lock,#ai,#exit{padding:0 8px}
+ #notice,#empty{display:none}
+}
+@media(max-width:505px){
+ #search span,#ai span{display:none}
+ #ai::after{content:"AI"}
+ #sep{display:none}
+ #prev,#next{padding:0 3px}
+ #lock,#ai,#exit{padding:0 6px}
+ .tab .name{max-width:80px}
+}
+@media(max-width:390px){
+ #lock svg,#prev,#next{display:none}
+ #exit,#lock,#ai{padding:0 5px}
+ #lock{gap:3px}
+ .tab .name{max-width:65px}
+}
+</style></head>
+<body>
+<div class="dock">
+  <button id="search" aria-label="添加" title="返回搜索，添加应用或网站"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg><span>添加</span></button>
+  <button id="prev" hidden aria-label="向左滚动">‹</button>
+  <div id="tabs"></div>
+  <button id="next" hidden aria-label="向右滚动">›</button>
+  <span id="notice" role="status"></span>
+  <button id="lock" aria-pressed="false" disabled>
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="8.5" width="13" height="9" rx="2.5"/><path d="M6 8.5V6a4 4 0 0 1 8 0v2.5M10 12.2v1.6"/></svg>
+    <span id="lock-name">锁定</span><span id="lock-count"></span>
+  </button>
+  <button id="recall" aria-label="回到布局" title="回到布局" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M10 3.5v13"/></svg></button>
+  <button id="ai"><span>AI 防分心</span></button>
+  <span id="sep"></span>
+  <button id="exit" hidden></button>
+  <span id="feedback" role="status" hidden></span>
+</div>
+<script>
+const $=id=>document.getElementById(id),bridge=()=>window.pywebview.api,tabs=$('tabs')
+let last='',selected='',seenNote='',locked=false,lockable=0,busy=false,revision=0,required=null
+function bounds(){
+ const overflow=tabs.scrollWidth>tabs.clientWidth+1
+ $('prev').hidden=$('next').hidden=!overflow
+}
+function draw(s){
+ if(required!==!!s.required){
+  required=!!s.required
+  const label=required?'搜索':'添加'
+  $('search').querySelector('span').textContent=label
+  $('search').setAttribute('aria-label',label)
+  $('search').title=required?'搜索应用或网站':'返回搜索，添加应用或网站'
+  $('exit').textContent=required?'结束专注':'返回桌面'
+  $('exit').hidden=false
+  last=''
+ }
+ locked=!!s.locked
+ lockable=s.lockable||0
+ const count=locked?s.lockCount:lockable
+ const action=locked?'解锁':'锁定'
+ const lock=$('lock')
+ lock.setAttribute('aria-pressed',String(locked))
+ lock.dataset.empty=String(!locked&&!lockable)
+ lock.disabled=$('recall').disabled=busy
+ lock.title=count?action+'当前布局 · '+count+' 个窗口':'先打开并摆好窗口'
+ lock.setAttribute('aria-label',count?lock.title:'锁定布局，先打开并摆好窗口')
+ $('lock-name').textContent=action
+ $('lock-count').textContent=count||''
+ $('recall').hidden=!locked
+ $('ai').classList.toggle('on',s.ai)
+ $('ai').title=s.ai?'停止防分心':'启动防分心'
+ $('ai').setAttribute('aria-label',$('ai').title)
+ $('ai').firstElementChild.textContent=$('ai').title
+ $('notice').textContent=s.message||''
+ $('notice').title=s.message||''
+ const updateMeters=()=>tabs.querySelectorAll('.meter').forEach((bar,i)=>{
+   const p=s.tabs[i].progress
+   bar.hidden=p==null
+   bar.style.width=(p??0)+'%'
+ })
+ const stamp=JSON.stringify(s.tabs,(key,value)=>key==='progress'?undefined:value)
+ if(last===stamp){updateMeters();return}
+ last=stamp
+ tabs.replaceChildren()
+ if(!required&&!s.tabs.length){
+  const empty=document.createElement('span');empty.id='empty';empty.textContent='搜索应用或网站';tabs.append(empty)
+ }
+ let active
+ for(const t of s.tabs){
+  const pinned=!required&&t.pin
+  const el=document.createElement('div'),go=document.createElement('button'),x=document.createElement('button')
+  el.className='tab'+(t.active?' active':'')+(t.opened?' live':'')+(t.locked?' locked':'')
+  go.className='name';go.title=t.title+' · '+(pinned?'已固定':'本次可用')
+  const dot=document.createElement('span');dot.className='mark'
+  const label=document.createElement('span');label.className='t';label.textContent=t.title+(t.pending?'…':'')
+  el.dataset.state=t.status||''
+  if(t.status)go.title+=' · '+t.status
+  if(t.locked){
+   go.title+=' · 已锁定'
+   go.append($('lock').querySelector('svg').cloneNode(true))
+  }
+  go.setAttribute('aria-label',go.title)
+  const meter=document.createElement('span');meter.className='meter'
+  go.append(dot,label,meter)
+  go.onclick=async()=>{const r=await bridge().activate(t.id);if(!r.ok)warn(r.error);await refresh()}
+  x.className='remove';x.textContent='×';x.title=(pinned?'取消固定并':'')+'移除标签，不关闭应用'
+  x.setAttribute('aria-label','移除 '+t.title)
+  x.onclick=async()=>{const r=await bridge().remove(t.id);if(!r.ok)warn(r.error);await refresh()}
+  el.append(go,x);tabs.append(el)
+  if(t.active)active={id:t.id,el}
+ }
+ updateMeters();bounds()
+ if(active && selected!==active.id)active.el.scrollIntoView({block:'nearest',inline:'nearest'})
+ selected=active?.id||''
+}
+let timer
+function warn(msg){
+ if(!msg)return
+ clearTimeout(timer)
+ const feedback=$('feedback')
+ feedback.textContent=msg
+ feedback.hidden=false
+ timer=setTimeout(()=>{feedback.hidden=true},2400)
+}
+async function refresh(){
+ const request=++revision
+ const s=await bridge().shelf()
+ if(request!==revision)return
+ draw(s)
+ if(s.note!==seenNote)warn(s.note)
+ seenNote=s.note
+}
+async function changeLayout(recall){
+ if(busy)return
+ if(!recall&&!locked&&!lockable)return warn('先打开并摆好窗口')
+ $('feedback').hidden=true
+ busy=true
+ revision++
+ $('lock').disabled=$('recall').disabled=true
+ try{
+  const result=await (recall?bridge().recall_layout():bridge().set_layout_lock(!locked))
+  if(!result.ok)warn(result.error||'操作失败，请重试')
+  else if(result.message)warn(result.message)
+ }catch{warn('操作失败，请重试')}
+ finally{
+  try{await refresh()}catch{warn('请检查窗口状态')}
+  busy=false
+  $('lock').disabled=$('recall').disabled=false
+ }
+}
+$('lock').onclick=e=>{if(e.detail<2)changeLayout(false)}
+$('recall').onclick=e=>{if(e.detail<2)changeLayout(true)}
+async function exitDesktop(){
+ const exit=$('exit')
+ if(exit.disabled)return
+ exit.disabled=true
+ try{
+  const result=await bridge().close()
+  if(result?.error)warn(result.error)
+ }catch{warn('请稍后重试')}
+ finally{exit.disabled=false}
+}
+$('exit').onclick=exitDesktop
+$('search').onclick=()=>bridge().search()
+$('ai').onclick=async()=>{const res=await bridge().toggle_ai();if(res.error)warn(res.error);refresh()}
+$('prev').onclick=()=>tabs.scrollBy({left:-280,behavior:'smooth'})
+$('next').onclick=()=>tabs.scrollBy({left:280,behavior:'smooth'})
+tabs.onwheel=e=>tabs.scrollLeft+=e.deltaY
+new ResizeObserver(bounds).observe(tabs)
+window.onkeydown=async e=>{
+ if(e.key!=='Escape'||e.repeat||e.isComposing||!window.pywebview?.api)return
+ e.preventDefault()
+ try{
+  // A scheduled session can start between polls. Recheck before a manual exit.
+  if(required!==false||(await bridge().shelf()).required)await bridge().search()
+  else await exitDesktop()
+ }catch{warn('请检查窗口状态')}
+}
+window.addEventListener('pywebviewready',async function poll(){
+ try{if(!busy)await refresh()}catch{warn('请检查窗口状态')}
+ finally{setTimeout(poll,400)}
+},{once:true})
+</script></body></html>
