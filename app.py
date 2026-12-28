@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
@@ -670,10 +671,14 @@ class ZiluAPI(Entries):
         return {'ok': True, 'message': '密码已更新', 'state': self.get_state()}
 
     def shutdown(self):
-        self._stop_evt.set()
-        self._partner.stop()
-        self._quiet.close()
-        with self._focus_lock:
+        with self._focus_lock, ExitStack() as cleanup:
+            if self._stop_evt.is_set():
+                return
+            self._stop_evt.set()
+            # Revoke temporary TOPMOST before unrelated cleanup (e.g.
+            # restoring notifications) can fail or block on disk access.
+            cleanup.callback(self._quiet.close)
+            cleanup.callback(self._partner.stop)
             self._curtain.close()
 
 
@@ -707,12 +712,18 @@ def main():
         win.events.loaded += tray.start
 
     def closed():
-        if tray:
-            tray.cleanup()
-        api.shutdown()
+        try:
+            api.shutdown()
+        finally:
+            if tray:
+                tray.cleanup()
 
     win.events.closed += closed
-    webview.start(debug=False, gui='edgechromium', icon=str(UI_DIR.parent / 'umbrella.ico'))
+    try:
+        webview.start(debug=False, gui='edgechromium', icon=str(UI_DIR.parent / 'umbrella.ico'))
+    finally:
+        # The event loop can also unwind without a normal closed callback.
+        api.shutdown()
 
 
 if __name__ == '__main__':

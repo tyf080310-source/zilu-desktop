@@ -21,6 +21,8 @@ ALIASES = {
     'calc.exe': '计算器',
     'weixin.exe': '微信',
     'wechat.exe': '微信',
+    '哔哩哔哩.exe': '哔哩哔哩',
+    'bilibili.exe': '哔哩哔哩',
     'explorer.exe': '文件资源管理器',
     'code.exe': 'VS Code',
     'chatgpt.exe': 'ChatGPT',
@@ -131,6 +133,8 @@ def search_items(raw: str, apps: list[tuple[str, str]], cfg: dict, opened=None) 
         normed = [_norm(f) for f in score_fields if f]
         if item.get('app','').lower() in ('wechat.exe','weixin.exe'):
             normed.extend(['微信','wechat','weixin','wx'])
+        if item.get('app','').lower() in ('哔哩哔哩.exe','bilibili.exe'):
+            normed.extend(['b站','哔哩哔哩','bilibili'])
         if any(key in t for t in normed):
             score = min(0 if t == key else 1 if t.startswith(key) else 2 for t in normed)
             rows.append((score, item))

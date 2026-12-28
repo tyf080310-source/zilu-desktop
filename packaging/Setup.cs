@@ -7,9 +7,9 @@ using Microsoft.Win32;
 using System.Diagnostics;
 [assembly: AssemblyTitle("自律安装包")]
 [assembly: AssemblyProduct("自律")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
-[assembly: AssemblyInformationalVersion("1.3.0")]
+[assembly: AssemblyVersion("1.3.6.0")]
+[assembly: AssemblyFileVersion("1.3.6.0")]
+[assembly: AssemblyInformationalVersion("1.3.6")]
 class Setup:Form{
  const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ZiluDesktop";
  const string Run=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -31,7 +31,7 @@ class Setup:Form{
   b.Cursor=Cursors.Hand;Place(b,x,y,w,36,title);return b;
  }
  public Setup(){
-  Text="自律 v1.3.0 · 安装";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+  Text="自律 v1.3.6 · 安装";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
   Font=new Font("Microsoft YaHei UI",10);ForeColor=Ink;
   BackColor=Color.FromArgb(248,247,243);
   AutoScaleMode=AutoScaleMode.None;
@@ -43,7 +43,7 @@ class Setup:Form{
   using(var image=Image.FromStream(stream)){art.Image=new Bitmap(image);}
   art.Disposed+=delegate{art.Image.Dispose();};
   Place(art,48,114,176,176,"");
-  var name=new Label();name.Font=new Font("Microsoft YaHei UI",21,FontStyle.Regular);Place(name,268,26,392,48,"自律  v1.3.0");
+  var name=new Label();name.Font=new Font("Microsoft YaHei UI",21,FontStyle.Regular);Place(name,268,26,392,48,"自律  v1.3.6");
   Place(new Label(),271,86,385,28,"安装位置");
   path.Font=new Font("Microsoft YaHei UI",11);Place(path,274,119,291,34,Old.Length>0?Old:(Directory.Exists(@"D:\")?@"D:\软件\自律":Path.Combine(Data,"App")));
   B("浏览…",575,115,86,false).Click+=delegate{
@@ -58,7 +58,7 @@ class Setup:Form{
   Place(hint,271,256,400,64,"方案、名单和定时设置单独保存，更新时保留。\n启动程序不会自动开始锁机。");
   var cancel=B("取消",439,332,90,false);CancelButton=cancel;cancel.Click+=delegate{Close();};
   install=B(Old.Length>0?"更新自律":"安装自律",539,332,122,true);
-  install.Click+=delegate{try{install.Enabled=false;UseWaitCursor=true;Install();UseWaitCursor=false;MessageBox.Show("安装完成。可从开始菜单打开自律。","自律 v1.3.0");Close();}
+  install.Click+=delegate{try{install.Enabled=false;UseWaitCursor=true;Install();UseWaitCursor=false;MessageBox.Show("安装完成。可从开始菜单打开自律。","自律 v1.3.6");Close();}
    catch(Exception e){UseWaitCursor=false;install.Enabled=true;MessageBox.Show(e.Message,"未完成安装",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
   using(var g=CreateGraphics()){float f=Math.Min(g.DpiX/96f,Math.Min(Screen.PrimaryScreen.WorkingArea.Width/740f,Screen.PrimaryScreen.WorkingArea.Height/465f));if(f!=1)Scale(new SizeF(f,f));}
  }
@@ -74,7 +74,7 @@ class Setup:Form{
   dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
   string dir=Environment.GetFolderPath(place);
   Directory.CreateDirectory(dir);
-  foreach(string file in new[]{"自律.lnk","自律 v1.1.0.lnk","自律 v1.2.0.lnk","自律 v1.3.0.lnk","自律 · 专注桌面.lnk"}){
+  foreach(string file in new[]{"自律.lnk","自律 v1.1.0.lnk","自律 v1.2.0.lnk","自律 v1.3.0.lnk","自律 v1.3.1.lnk","自律 v1.3.2.lnk","自律 v1.3.3.lnk","自律 v1.3.4.lnk","自律 v1.3.5.lnk","自律 v1.3.6.lnk","自律 · 专注桌面.lnk"}){
    string name=Path.Combine(dir,file);
    dynamic s=shell.CreateShortcut(name);
    if(File.Exists(name)&&!String.Equals((string)s.TargetPath,exe,StringComparison.OrdinalIgnoreCase)&&!String.Equals((string)s.TargetPath,Path.Combine(Old,"自律.exe"),StringComparison.OrdinalIgnoreCase))continue;
@@ -94,7 +94,7 @@ class Setup:Form{
   Directory.CreateDirectory(dir);Directory.CreateDirectory(Data);
   WriteResource("remove",un);WriteResource("app",exe);
   using(var k=Registry.CurrentUser.CreateSubKey(Key)){
-   k.SetValue("DisplayName","自律");k.SetValue("DisplayVersion","1.3.0");k.SetValue("InstallLocation",dir);
+   k.SetValue("DisplayName","自律");k.SetValue("DisplayVersion","1.3.6");k.SetValue("InstallLocation",dir);
    k.SetValue("DisplayIcon",exe+",0");k.SetValue("UninstallString","\""+un+"\"");
    k.SetValue("NoModify",1);k.SetValue("NoRepair",1);
    k.SetValue("EstimatedSize",(int)(new FileInfo(exe).Length/1024));

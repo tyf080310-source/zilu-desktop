@@ -20,11 +20,20 @@ async function check(browser) {
   };
   await page.goto(pathToFileURL(path.resolve(__dirname,'../ui/shelf.html')).href);
   assert.equal(await by('#exit').isVisible(),false);
+  // The bottom right must never be empty, even before the bridge is ready.
+  for(const selector of ['#network','#volume']){
+    assert.equal(await by(selector).isVisible(),true);
+    assert.ok(await by(selector+' path').first().evaluate(path=>path.getTotalLength()>10));
+  }
+  assert.match(await by('#clock').innerText(),/^\d{2}:\d{2}$/);
+  await click('#network');
+  assert.equal(await by('#feedback').innerText(),'请按 Win + A 打开快速设置');
   await page.evaluate(()=>{
     const s=window.testState={required:false,ai:false,message:'',note:'',locked:false,lockCount:0,lockable:0,searching:true,tabs:[]};
     const calls=window.calls=[];
     window.pywebview={api:{
       async shelf(){return structuredClone(s);},
+      async quick_settings(kind){calls.push(['quick',kind]);return {ok:!window.failQuick};},
       async set_layout_lock(value){
         calls.push(['lock',value]);
         if(window.rejectNext){window.rejectNext=false;return {ok:false,error:'窗口已关闭'};}
@@ -162,9 +171,76 @@ async function check(browser) {
   assert.equal(await by('#exit').isEnabled(),true);
   assert.equal(await by('#exit').innerText(),'结束专注');
   assert.deepEqual(await page.evaluate(()=>calls),[['search'],['activate','b'],['search'],['exit']]);
+
+  // A status update must render even if the tabs have not changed.
+  assert.equal(await by('#system-status').isVisible(),true);
+  await page.setViewportSize({width:1600,height:48});
+  await page.evaluate(async()=>{
+    calls.length=0;
+    testState.systemStatus={network:'wifi',volume:'muted',battery:83,clock:'09:10'};
+    await refresh();
+  });
+  assert.match(await by('#network').getAttribute('aria-label'),/Wi-Fi/);
+  assert.match(await by('#volume').getAttribute('aria-label'),/已静音/);
+  assert.equal(await by('#battery').innerText(),'83%');
+  assert.equal(await by('#clock').innerText(),'09:10');
+  await click('#network');
+  await click('#volume');
+  assert.deepEqual(await page.evaluate(()=>calls),[['quick','network'],['quick','volume']]);
+  assert.equal(await by('#feedback').isVisible(),false);
+  await page.evaluate(async()=>{
+    Object.assign(testState.systemStatus,{network:'wired',volume:'high',battery:null,clock:'09:11'});
+    await refresh();
+    window.failQuick=true;
+  });
+  assert.match(await by('#network').getAttribute('aria-label'),/有线/);
+  assert.match(await by('#volume').getAttribute('aria-label'),/较高/);
+  assert.equal(await by('#battery').isVisible(),false);
+  assert.equal(await by('#clock').innerText(),'09:11');
+  await click('#volume');
+  assert.equal(await by('#feedback').innerText(),'请按 Win + A 打开快速设置');
+
+  await page.evaluate(async()=>{
+    document.querySelector('#feedback').hidden=true;
+    Object.assign(testState.systemStatus,{network:'offline',volume:'low',battery:100});
+    testState.message='收到新回复';
+    testState.lockCount=12;
+    await refresh();
+  });
+  assert.equal(await by('#system-status').isVisible(),true);
+  assert.ok(await by('.dock').evaluate(el=>{
+    const b=el.getBoundingClientRect();
+    return Math.abs((b.left+b.right-innerWidth)/2)<1;
+  }));
+  await page.evaluate(async()=>{
+    for(let i=0;i<12;i++)testState.tabs.push({id:'s'+i,title:'学习窗口 '+i});
+    await refresh();
+  });
+  const widths=[320,360,361,390,391,420,440,441,505,506,520,540,541,640,641,750,751,760,784,850,851,980,1024,1025,1600];
+  for(const width of widths){
+    await page.setViewportSize({width,height:48});
+    const debug=await page.evaluate(async()=>{
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      const ids=['search','lock','recall','ai','exit','network','volume'];
+      if(innerWidth>640)ids.push('clock');
+      if(innerWidth>750)ids.push('battery');
+      const visible=ids.every(id=>{
+        const el=document.getElementById(id),b=el.getBoundingClientRect();
+        return b.left>=0&&b.right<=innerWidth&&b.height>0&&b.bottom<=innerHeight&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+      });
+      const dock=document.querySelector('.dock').getBoundingClientRect();
+      const system=document.querySelector('#system-status').getBoundingClientRect();
+      return {visible,tabWidth:document.querySelector('#tabs').clientWidth,dockRight:dock.right,limit:system.left,rightGap:innerWidth-system.right};
+    });
+    assert.ok(debug.visible&&debug.tabWidth>=38&&debug.dockRight<=debug.limit&&debug.rightGap<=6,JSON.stringify({width,...debug}));
+  }
+  await page.evaluate(async()=>{delete testState.systemStatus;await refresh();});
+  assert.equal(await by('#network').isVisible(),true);
+  assert.equal(await by('#volume').isVisible(),true);
+  assert.match(await by('#clock').innerText(),/^\d{2}:\d{2}$/);
   assert.deepEqual(errors,[]);
   await page.close();
-  console.log('PASS: lock, unlock, recall, errors, repeated clicks, narrow screens, minimized tabs, AI, mode changes and exit.');
+  console.log('PASS: lock, unlock, recall, errors, repeated clicks, narrow screens, minimized tabs, AI, mode changes, exit, always-visible system status.');
 }
 (async()=>{
   const browser=await chromium.launch({channel:'msedge',headless:true});

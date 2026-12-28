@@ -6,9 +6,9 @@ using System.Diagnostics;
 using System.Reflection;
 [assembly: AssemblyTitle("卸载自律")]
 [assembly: AssemblyProduct("自律")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
-[assembly: AssemblyInformationalVersion("1.3.0")]
+[assembly: AssemblyVersion("1.3.6.0")]
+[assembly: AssemblyFileVersion("1.3.6.0")]
+[assembly: AssemblyInformationalVersion("1.3.6")]
 class Remove {
  const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ZiluDesktop";
  const string Run=@"Software\Microsoft\Windows\CurrentVersion\Run";

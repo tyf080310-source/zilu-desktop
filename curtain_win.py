@@ -1,5 +1,6 @@
 """Reversible, per-monitor search surface and a shelf of user-selected windows."""
 from __future__ import annotations
+from collections import deque
 import ctypes
 import subprocess
 import threading
@@ -9,15 +10,48 @@ from uuid import uuid4
 
 import psutil
 import webview
+import win32con as C
 import win32gui as g
 from backend.focus_core import exe_name, identify, scan_windows
 from backend.plans_core import jump_window, window_bounds
+from backend.popup_guard import PopupSignals, obstruction
+from backend.system_status import StatusArea, quick_settings
 from layout_lock import WindowLayoutLock, exposed_windows
 from backend.search_engine import catalog, displays, find_browser, is_allowed, search_items, website
 
 FLAGS = 0x0013 | 0x4000  # preserve position and size, no activation, async
+RESTORE_CHECKS = 8
 UI_DIR = Path(__file__).resolve().parent / 'ui'
 WECHAT = ('weixin.exe','wechat.exe')
+BILIBILI = ('哔哩哔哩.exe', 'bilibili.exe')
+
+
+def _player_candidate(h, pid, window_class):
+    """Only full-size interactive windows of the same Bilibili client."""
+    try:
+        if not g.IsWindowVisible(h) or g.IsIconic(h):
+            return False
+        if g.GetClassName(h) != window_class or identify(h) != (h, pid):
+            return False
+        if g.GetWindowLong(h, C.GWL_EXSTYLE) & (C.WS_EX_TOOLWINDOW | C.WS_EX_NOACTIVATE):
+            return False
+        owner = g.GetWindow(h, C.GW_OWNER)
+        if owner and identify(owner) != (owner, pid):
+            return False
+        x, y, right, bottom = g.GetWindowRect(h)
+        return right - x >= 320 and bottom - y >= 180
+    except Exception:
+        return False  # destroyed during enumeration
+
+
+def _player_windows(source):
+    windows = []
+    window_class = g.GetClassName(source[0])
+    def collect(h, _):
+        if _player_candidate(h, source[1], window_class):
+            windows.append(h)
+    g.EnumWindows(collect, None)
+    return windows
 
 
 def executable(key):
@@ -32,6 +66,29 @@ def visible(key):
         return bool(key and identify(key[0]) == key and g.IsWindowVisible(key[0]))
     except Exception:
         return False
+
+
+def owned_by(window, owner):
+    """Verify both identities before following Win32's owner chain."""
+    if window[1] != owner[1] or identify(window[0]) != window:
+        return False
+    return g.GetAncestor(window[0], 3) == owner[0] and identify(owner[0]) == owner
+
+
+def pinned_popups(owner):
+    """Windows can demote a pinned tool palette when its owner is lowered."""
+    result = []
+    def collect(h, _):
+        try:
+            if h == owner[0] or not g.GetWindow(h, C.GW_OWNER):
+                return
+            child = (h, owner[1])
+            if owned_by(child, owner) and g.GetWindowLong(h, C.GWL_EXSTYLE) & C.WS_EX_TOPMOST:
+                result.append(child)
+        except Exception:
+            pass  # A transient window was destroyed during enumeration.
+    g.EnumWindows(collect, None)
+    return result
 
 
 def wechat_windows():
@@ -75,10 +132,19 @@ class CurtainController:
         self._lock = threading.RLock()
         self._session = None
         self.required = False
-        self._manual = False
         self._layout = WindowLayoutLock()
         self.tabs = {}
         self.raised = {}  # key -> whether this controller added TOPMOST
+        self._bili_seen = {}  # pid -> already visible client windows
+        self._bili_front = None
+        # Separate from the shelf: an async lower may outlive its tab or session.
+        self._restoring = {}  # (hwnd, pid) -> (attempts, successfully posted)
+        self._original_pins = {}  # owner -> its already pinned tool windows
+        # Timed-out windows are only reconsidered when explicitly shown again.
+        self._unconfirmed = deque(maxlen=64)
+        self._restorer = None
+        self._status = None
+        self._quick_until = 0
         self.searching = True
         self.note = ''
         self._recent = []
@@ -116,7 +182,7 @@ class CurtainController:
                     self.show_search()
                 return {'ok':True}
             token = self._session = object()
-            self._manual = manual
+            self._quick_until = 0
             self.required = not manual
             try:
                 self.is_open = True
@@ -144,6 +210,8 @@ class CurtainController:
                 self.bar = webview.create_window('自律 · 标签栏',(UI_DIR/'shelf.html').as_uri(),
                     **style,**screen_box(self._bar_rect(),self.scale),focus=False,js_api=BarAPI(self))
                 self._guard(self.bar, token)
+                self._status = StatusArea()
+                threading.Thread(target=self._status.watch, daemon=True).start()
                 threading.Thread(target=self._watch,args=(token,),daemon=True).start()
                 return {'ok':True}
             except Exception as exc:
@@ -165,12 +233,9 @@ class CurtainController:
         window.events.closed += lambda: self.close(session=token)
 
     def release(self):
-        """Leave a separately opened, manual workspace available after expiry."""
+        """End a timed workspace even when it began on a manual search page."""
         with self._lock:
             if not self.required:
-                return
-            self.required = False
-            if self._manual:
                 return
             token = self._session
         self.close(session=token)
@@ -204,8 +269,14 @@ class CurtainController:
 
     def _stack(self):
         """Repair only an inverted stack. No stealing focus, hiding Explorer or disabling keys."""
+        if not self.is_open or self._session is None:
+            return
         ph,bh = self._get_hwnd(self.primary),self._get_hwnd(self.bar)
         if not ph or not bh:
+            return
+        # WinForms disables the owner during password/exit confirmation. Never
+        # re-stack a cover over the dialog needed to leave this workspace.
+        if not g.IsWindowEnabled(ph) or not g.IsWindowEnabled(bh):
             return
         order={}
         def collect(h,_):
@@ -213,16 +284,25 @@ class CurtainController:
                 order[h]=len(order)
         g.EnumWindows(collect,None)
         covers=[ph]+[self._get_hwnd(w) for w in self.secondaries]
-        task=[i for h,i in order.items() if g.IsWindow(h) and g.GetClassName(h) in ('Shell_TrayWnd','Shell_SecondaryTrayWnd')]
+        # Only the windows actually raised for this session belong above the
+        # covers. Merely being pinned, installed or in a scheme is insufficient.
+        blocker = obstruction(order, [*covers, bh], self.raised, self.rects,
+                              time.monotonic() < self._quick_until)
         for h in covers:
-            if h in order and (not g.GetWindowLong(h,-20)&8 or (task and min(task)<order[h])):
+            if h in order and (not g.GetWindowLong(h,-20)&8 or
+                               (blocker is not None and blocker < order[h])):
                 g.SetWindowPos(h,-1,0,0,0,0,FLAGS)
                 order[h]=-1
         top=min((order[h] for h in covers if h in order),default=0)
         changed=False
         for key in sorted(self.raised,key=lambda k:order.get(k[0],0),reverse=True):
             h=key[0]
-            if h in order and visible(key) and not g.IsIconic(h) and (order[h]>top or not g.GetWindowLong(h,-20)&8):
+            if h not in order or not visible(key) or g.IsIconic(h):
+                continue
+            pinned = bool(g.GetWindowLong(h, C.GWL_EXSTYLE) & C.WS_EX_TOPMOST)
+            if order[h] > top or not pinned:
+                if not pinned and not self.raised[key]:
+                    self._claim(key)
                 g.SetWindowPos(h,-1,0,0,0,0,FLAGS)
                 changed=True
         if bh in order and (changed or order[bh]>min([top]+[order.get(k[0],99999) for k in self.raised]) or not g.GetWindowLong(bh,-20)&8):
@@ -358,19 +438,75 @@ class CurtainController:
                 self.note=str(exc)
                 return dict(ok=False,error=self.note)
 
+    def _claim(self, key):
+        if key not in self._original_pins:
+            pins = [k for k in pinned_popups(key) if not self.raised.get(k) and k not in self._restoring]
+            if pins:
+                self._original_pins[key] = pins
+        self.raised[key] = True
+
     def _raise(self,t,focus=False):
         key=t['key']
-        if not visible(key) or not self._allowed(exe_name(key[0]),t['host']):
+        if not visible(key):
             return False
         h=key[0]
-        self.raised.setdefault(key,not bool(g.GetWindowLong(h,-20)&8))
-        t['shown']=True
-        if focus:
-            self.selected=key
-            self._remember(key)
-            jump_window(key)
-        g.SetWindowPos(h,-1,0,0,0,0,FLAGS)
+        app=exe_name(h)
+        if not self._allowed(app,t['host']):
+            return False
+        # A previous NOTOPMOST may still be queued. Its TOPMOST bit is ours,
+        # even when this is the first activation in a new workspace.
+        with self._lock:
+            if not self.is_open or self._session is None or not visible(key):
+                return False
+            if app in BILIBILI and not t['host'] and key[1] not in self._bili_seen:
+                # Never reveal old background windows just because the client opened.
+                self._bili_seen[key[1]] = set(_player_windows(key))
+            if key in self._restoring or key in self._unconfirmed:
+                self._restoring.pop(key, None)
+                if key in self._unconfirmed:
+                    self._unconfirmed.remove(key)
+                self.raised[key] = True
+            elif not self.raised.get(key):
+                if g.GetWindowLong(h, C.GWL_EXSTYLE) & C.WS_EX_TOPMOST:
+                    self.raised[key] = False
+                else:
+                    self._claim(key)
+            t['shown']=True
+            if focus:
+                self.selected=key
+                self._remember(key)
+                jump_window(key)
+            g.SetWindowPos(h,-1,0,0,0,0,FLAGS)
         return True
+
+    def click_tab(self, tid, session):
+        """A shelf click toggles the active window. Search/AI always reveal."""
+        with self._lock:
+            if not self.is_open or self._session is not session:
+                return dict(ok=False, error='专注桌面已关闭')
+            tab = self.tabs.get(tid)
+            key = tab and tab['key']
+            if (not key or self.searching or key != self.selected or key not in self.raised
+                    or not visible(key) or g.IsIconic(key[0])
+                    or g.GetForegroundWindow() not in (key[0], self._get_hwnd(self.bar))):
+                return self.activate(tid)
+            if key in self._layout:
+                return dict(ok=False, error='请先解锁布局，再收起窗口')
+            if not g.IsWindowEnabled(key[0]):
+                return self.activate(tid)
+            if not ctypes.windll.user32.ShowWindowAsync(ctypes.c_void_p(key[0]), C.SW_SHOWMINNOACTIVE):
+                return dict(ok=False, error='窗口暂时无法收起')
+            self._request += 1
+            tab['shown'] = False
+            self._lower(key)
+            if not self.raised:
+                self.show_search()
+            else:
+                self.selected = next((k for k in self._recent if k in self.raised and visible(k)
+                                      and not g.IsIconic(k[0])), None)
+                if self.selected:
+                    jump_window(self.selected)
+            return dict(ok=True)
 
     def _reveal(self,t):
         key=t['key']
@@ -406,14 +542,69 @@ class CurtainController:
         return dict(ok=True)
 
     def _lower(self,key):
-        if self.selected==key:
-            self.selected=None
-        if self.raised.pop(key,False):
-            try:
-                if identify(key[0])==key:
-                    g.SetWindowPos(key[0],-2,0,0,0,0,FLAGS)
-            except Exception:
-                pass
+        with self._lock:
+            if self.selected == key:
+                self.selected = None
+            owned = self.raised.pop(key, False)
+            if key and key[1] in self._bili_seen and not any(k[1] == key[1] for k in self.raised):
+                del self._bili_seen[key[1]]
+                self._bili_front = None
+            if not owned:
+                return
+            self._restoring[key] = (0, False)
+            self._restore_step(key)
+            if self._restoring and self._restorer is None:
+                # One short-lived worker per batch. Do not block the UI on
+                # another process or lose the last check on normal app exit.
+                self._restorer = threading.Thread(target=self._finish_restores,
+                                                  name='ZiluRestore', daemon=False)
+                try:
+                    self._restorer.start()
+                except RuntimeError:
+                    # Interpreter shutdown can prevent new threads. Still send
+                    # the first NOTOPMOST to every remaining window in close().
+                    self._restorer = None
+                    self._unconfirmed.extend(self._restoring)
+                    self._restoring.clear()
+
+    def _restore_step(self, key):
+        """Under _lock. Always post once, even if the raise is also pending."""
+        attempts, posted = self._restoring.pop(key)
+        h = key[0]
+        try:
+            if identify(h) != key:
+                self._original_pins.pop(key, None)
+                return
+            if posted and not (g.GetWindowLong(h, -20) & 8):
+                # Only undo a side effect of our own release, after Windows
+                # processed it. Never normalize an entire process or desktop.
+                for child in reversed(self._original_pins.get(key, ())):
+                    if (owned_by(child, key) and child not in self._restoring and
+                            not g.GetWindowLong(child[0], C.GWL_EXSTYLE) & C.WS_EX_TOPMOST):
+                        g.SetWindowPos(child[0], C.HWND_TOPMOST, 0, 0, 0, 0, FLAGS)
+                self._original_pins.pop(key, None)
+                return
+            if attempts < RESTORE_CHECKS:
+                g.SetWindowPos(h, -2, 0, 0, 0, 0, FLAGS)
+                posted = True
+        except Exception:
+            # A transient Win32 failure must not discard ownership.
+            pass
+        if attempts < RESTORE_CHECKS:
+            self._restoring[key] = (attempts + 1, posted)
+        else:
+            self._unconfirmed.append(key)
+            self.note = '部分窗口未能确认取消置顶'
+
+    def _finish_restores(self):
+        while True:
+            time.sleep(.1)
+            with self._lock:
+                for key in list(self._restoring):
+                    self._restore_step(key)
+                if not self._restoring:
+                    self._restorer = None
+                    return
 
     def remove(self,tid):
         with self._lock:
@@ -429,6 +620,8 @@ class CurtainController:
 
     def show_search(self):
         with self._lock:
+            if not self.is_open or self._session is None:
+                return
             self._request+=1
             self.searching=True
             self.note=''
@@ -499,6 +692,17 @@ class CurtainController:
                 continue
             if key in p['old'] and (t['host'] or key[0]!=g.GetForegroundWindow()):
                 continue
+            # A tray notification can arrive before the requested document.
+            # Never adopt that popup as the search result just by process name.
+            try:
+                style = g.GetWindowLong(key[0], C.GWL_EXSTYLE)
+                if style & (C.WS_EX_NOACTIVATE | C.WS_EX_TOOLWINDOW):
+                    continue
+            except g.error:
+                continue
+            # Windows forwards these launchers to packaged applications.
+            if t['app'] not in ('calc.exe', 'notepad.exe') and executable(key) != t['path']:
+                continue
             if not self._allowed(name,t['host']):
                 continue
             if any(v['key']==key for v in self.tabs.values() if v is not t):
@@ -511,7 +715,45 @@ class CurtainController:
                 self._reveal(t)
             return
 
+    def _bili_source(self, pid):
+        return next((k for k in self.raised if k[1] == pid and identify(k[0]) == k), None)
+
+    def _follow_players(self):
+        # The player is an independent top-level window, often without a
+        # caption or an owner. Never switch focus away from another program.
+        fg = g.GetForegroundWindow()
+        front = identify(fg)
+        previous, self._bili_front = self._bili_front, front
+        if not front or front[1] not in self._bili_seen:
+            return
+        pid = front[1]
+        source = self._bili_source(pid)
+        if not source:
+            return
+        current = _player_windows(source)
+        seen = self._bili_seen[pid]
+        self._bili_seen[pid] = set(current)
+        # A client may reuse a player it already had in the background.
+        switched = previous in self.raised and previous[1] == pid and previous != front
+        # Raise the foreground player last if multiple windows appeared.
+        for h in sorted(reversed(current), key=lambda hwnd: hwnd == fg):
+            key = (h, pid)
+            if key in self.raised or (h in seen and not (h == fg and switched)):
+                continue
+            app = exe_name(h)
+            if app not in BILIBILI or not self._allowed(app):
+                continue
+            tab = next((t for t in self.tabs.values() if t['key'] == key), None)
+            if tab is None:
+                tab = self._new(dict(kind='窗口', title='B 站视频', value=list(key), app=app))
+                tab.update(key=key, app=app, player=True)
+            if not self._raise(tab, focus=False) and tab.get('player'):
+                self.tabs.pop(tab['id'], None)
+
     def _tick(self):
+        # Adopt the player before processing a simultaneous main-window minimize.
+        if self._bili_seen and not self.searching:
+            self._follow_players()
         tabs=list(self.tabs.values())
         rows=wechat_windows() if any(t['watch'] or (t['pending'] and t['app'] in WECHAT) for t in tabs) else []
         opened=scan_windows() if any(t['pending'] and t['app'] not in WECHAT for t in tabs) else []
@@ -521,6 +763,11 @@ class CurtainController:
             elif t['watch']:
                 self._follow(t,rows)
             key=t['key']
+            if t.get('player') and not visible(key):
+                self._layout.discard(key)
+                self._lower(key)
+                self.tabs.pop(t['id'], None)
+                continue
             if key in self._layout and (not visible(key) or not self._allowed(exe_name(key[0]),t['host'])):
                 self._layout.discard(key)
             if key and key in self.raised:
@@ -540,15 +787,26 @@ class CurtainController:
                 self.show_search()
 
     def _watch(self,token):
+        with PopupSignals() as signals:
+            self._watch_desktop(token, signals)
+
+    def _watch_desktop(self, token, signals):
         next_housekeeping = 0
+        dirty = False
+        next_repair = 0
         while self._session is token:
             with self._lock:
                 if self._session is not token:
                     return
                 now = time.monotonic()
-                if now >= next_housekeeping:
-                    next_housekeeping = now + .28
-                    for fn in (self._fit, self._tick, self._stack):
+                regular = now >= next_housekeeping
+                if regular or (dirty and now >= next_repair):
+                    if regular:
+                        next_housekeeping = now + .28
+                    dirty = False
+                    next_repair = now + .025
+                    actions = (self._fit, self._tick, self._stack) if regular else (self._tick, self._stack)
+                    for fn in actions:
                         try:
                             fn()
                         except Exception:
@@ -561,7 +819,9 @@ class CurtainController:
                     except Exception:
                         self._layout.clear()
                         self.note='布局已解锁，请重新摆放窗口'
-            time.sleep(.035 if active else .28)
+            deadline = min(next_housekeeping, next_repair) if dirty else next_housekeeping
+            delay = max(.001, deadline - time.monotonic())
+            dirty = signals.wait(min(delay, .035) if active else delay) or dirty
 
     def locked_windows(self):
         with self._lock:
@@ -648,6 +908,12 @@ class CurtainController:
         with self._lock:
             if key in self.raised:
                 return True
+            if app in BILIBILI and key and key[1] in self._bili_seen and not self.searching:
+                # Quiet mode can observe a click-opened video before the next tick.
+                source = self._bili_source(key[1])
+                fg = identify(g.GetForegroundWindow())
+                return bool(source and fg and fg[1] == key[1] and self._allowed(app)
+                            and _player_candidate(h, key[1], g.GetClassName(source[0])))
             if app in WECHAT and any(t['app']==app and (t['pending'] or t['watch']) for t in self.tabs.values()):
                 return any(k==key and any(t['path']==p for t in self.tabs.values()) for k,p,a in wechat_windows())
             return False
@@ -659,10 +925,9 @@ class CurtainController:
     def return_to(self, ai, dest, context):
         with self._lock:
             # Domain detection can outlive the session or the captured layout.
-            if context != self.return_context() or g.GetForegroundWindow() != ai[0]:
+            if (not self.is_open or self._session is None or context != self.return_context()
+                    or g.GetForegroundWindow() != ai[0]):
                 return False
-            if not self.is_open:
-                return jump_window(dest)
             if self.searching or ai not in self.raised:
                 return False
             if dest in self._layout:
@@ -710,6 +975,7 @@ class CurtainController:
             except Exception:
                 lockable = 0
             return dict(tabs=tabs,message=message,required=self.required,ai=self.app.ai_active,searching=self.searching,note=self.note,
+                        systemStatus=self._status.view() if self._status else None,
                         locked=bool(count),lockCount=count,lockable=lockable)
 
     def clock_state(self):
@@ -728,13 +994,17 @@ class CurtainController:
             if session is not None and self._session is not session:
                 return
             self._session=None
+            if self._status:
+                self._status.stop.set()
+                self._status = None
             self._layout.clear()
             self.required=False
-            self._manual=False
+            self.selected=None
             self.is_open=False
             for key in list(self.raised):
                 self._lower(key)
             self.tabs.clear()
+            self._bili_seen.clear()
             self._recent.clear()
             wins=[self.bar,*self.secondaries,self.primary]
             self.bar=self.primary=None
@@ -788,6 +1058,13 @@ class CurtainAPI:
 
 
 class BarAPI(CurtainAPI):
+    def quick_settings(self, kind):
+        def current():
+            return self._ctrl.is_open and self._session is self._ctrl._session
+        if kind in ('network', 'volume') and current():
+            self._ctrl._quick_until = time.monotonic() + 3
+        return dict(ok=quick_settings(kind, current))
+
     def set_layout_lock(self, enabled):
         return self._ctrl.set_layout_lock(enabled, self._session)
 
@@ -801,7 +1078,7 @@ class BarAPI(CurtainAPI):
         return self._ctrl.shelf()
 
     def activate(self,tid):
-        return self._ctrl.activate(tid)
+        return self._ctrl.click_tab(tid, self._session)
 
     def remove(self,tid):
         return self._ctrl.remove(tid)

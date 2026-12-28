@@ -132,6 +132,59 @@ def exercise(name, root):
             handles.append(h)
         return handles
 
+    def check_status_area(handles):
+        from backend.system_status import StatusArea
+        from unittest.mock import patch
+        verify_desktop(name, handles[1])
+        with ctrl._lock:
+            ctrl._status.stop.set()
+            ctrl._status = slot = StatusArea()
+
+        # Require actual, unobscured WebView2 controls and a solid native surface.
+        def centers():
+            return ctrl.bar.evaluate_js("""(() => {
+                const group = document.getElementById('system-status').getBoundingClientRect()
+                if (group.right < innerWidth-20 || group.right > innerWidth ||
+                    group.left < document.querySelector('.dock').getBoundingClientRect().right) return null
+                const points = []
+                for (const id of ['network','volume']) {
+                    const el = document.getElementById(id), rect = el.getBoundingClientRect()
+                    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2
+                    if (rect.width < 22 || rect.height < 22 || !el.contains(document.elementFromPoint(x,y))
+                        || !el.querySelector('path:last-child').getAttribute('d')) return null
+                    points.push([x/innerWidth,y/innerHeight])
+                }
+                return points
+            })()""")
+
+        points = until(centers, 'Status buttons missing before first sample')
+        x, y, r, b = gui.GetWindowRect(handles[1])
+        for px, py in points:
+            hit = gui.WindowFromPoint((x + int((r-x)*px), y + int((b-y)*py)))
+            if gui.GetAncestor(hit, 2) != handles[1]:
+                raise AssertionError('System buttons are behind a different window')
+        slot.snapshot = dict(network='wifi', volume='muted', battery=68)
+        until(lambda: ctrl.bar.evaluate_js(
+            "document.getElementById('volume').title.includes('静音') && "
+            "document.getElementById('network').title.includes('Wi-Fi')"),
+            'Live status never reached the shelf')
+        until(centers, 'A valid status hid the buttons')
+
+        # Verify both JS -> Python requests without opening real system settings.
+        calls = []
+        def invoke(kind, current):
+            calls.append((kind, current()))
+            return True
+        with patch('curtain_win.quick_settings', invoke):
+            for control in ('network', 'volume'):
+                ctrl.bar.evaluate_js(f"document.getElementById('{control}').click(); true")
+                until(lambda: (control, True) in calls, 'Quick settings click did not reach Python')
+        slot.snapshot = {}
+        until(lambda: ctrl.bar.evaluate_js(
+            "!document.getElementById('volume').title.includes('静音')"),
+            'Stale status after shell disappeared')
+        until(centers, 'Missing shell hid the buttons')
+
     def check_exit(handles, password=None):
         bar = ctrl.bar
         token = ctrl._session
@@ -160,7 +213,7 @@ def exercise(name, root):
     def run():
         try:
             verify_desktop(name)
-            if not host.events.loaded.wait(12):
+            if not host.events.loaded.wait(25):
                 raise AssertionError('WebView2 host failed to start')
             verify_desktop(name, int(host.native.Handle.ToInt64()))
             if not host.evaluate_js('Boolean(window.chrome && window.chrome.webview)'):
@@ -183,6 +236,7 @@ def exercise(name, root):
                 if not win.events.closing.is_set() or not visible():
                     raise AssertionError('Native close was not cancelled: ' + win.title)
 
+            check_status_area(handles)
             check_exit(handles)
 
             # This password only exists in the test process. Never use the real verifier.
@@ -206,6 +260,7 @@ def exercise(name, root):
                 if not win.events.loaded.wait(10):
                     raise AssertionError('Manual surface failed to load')
                 verify_desktop(name, int(win.native.Handle.ToInt64()))
+            check_status_area([int(win.native.Handle.ToInt64()) for win in manual])
             gui.PostMessage(int(ctrl.bar.native.Handle.ToInt64()), C.WM_CLOSE, 0, 0)
             until(lambda: not ctrl.is_open and all(win.events.closed.is_set() for win in manual),
                   'Manual close did not dismiss all surfaces')
@@ -246,7 +301,7 @@ class NativeShelfTest(unittest.TestCase):
                     except Exception:
                         wp.TerminateProcess(proc, 1)
                         raise
-                    status = win32event.WaitForSingleObject(proc, 50000)
+                    status = win32event.WaitForSingleObject(proc, 75000)
                     report = Path(td) / 'result.txt'
                     detail = report.read_text('utf8') if report.exists() else 'No result'
                     self.assertNotEqual(status, C.WAIT_TIMEOUT, 'Timeout: ' + detail)
@@ -257,6 +312,8 @@ class NativeShelfTest(unittest.TestCase):
                     proc.Close()
             finally:
                 job.Close()
+                # WebView2 can take a moment to release its cache after job close.
+                time.sleep(.4)
                 desktop.CloseDesktop()
 
 

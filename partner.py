@@ -155,10 +155,9 @@ class Partner:
         context = curtain.return_context()
         session, group = context
         courses = [target for target in group if target != key]
-        if session is not None:
-            candidates=([last] if last_inside else [])+curtain.recent()+courses
-        else:
-            candidates=([last] if not last_inside else [])
+        if session is None:
+            return False
+        candidates=([last] if last_inside else [])+curtain.recent()+courses
         if not any(candidates):self.status='请先点一下学习窗口'
         for dest in dict.fromkeys(candidates):
             if not dest or dest==key or (courses and dest not in courses):

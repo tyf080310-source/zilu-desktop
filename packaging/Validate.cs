@@ -8,7 +8,7 @@ using System.Security.Cryptography;
 
 // Read-only release verification. Do not instantiate Setup or start any EXE.
 class Verify {
-    static readonly Version Expected = new Version(1, 3, 0, 0);
+    static readonly Version Expected = new Version(1, 3, 6, 0);
 
     static Stream Resource(Assembly assembly, string name) {
         var stream = assembly.GetManifestResourceStream(name);
@@ -43,7 +43,7 @@ class Verify {
                     throw new InvalidDataException("安装向导图像应为 PNG。");
                 Console.WriteLine("Artwork: {0} x {1}", image.Width, image.Height);
             }
-            Console.WriteLine("PASS: v1.3.0 installer, embedded application, uninstaller and artwork.");
+            Console.WriteLine("PASS: v1.3.6 installer, embedded application, uninstaller and artwork.");
             return 0;
         } catch (Exception error) {
             Console.Error.WriteLine(error.Message);

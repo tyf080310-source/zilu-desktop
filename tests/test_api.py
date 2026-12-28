@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+from unittest.mock import patch
 from datetime import datetime
 from pathlib import Path
 
@@ -46,6 +47,14 @@ def test_search_ranking_and_empty():
     assert any(x['kind'] == '网站' and 'bilibili.com' in x['subtitle'] for x in res)
     url_res = search_items('https://example.org/docs', [], cfg, opened=[])
     assert url_res[0]['kind'] == '网站' and url_res[0]['host'] == 'example.org'
+    with patch('backend.search_engine.g.GetWindowText', side_effect=['首页', '视频'] * 3):
+        opened = [((1, 101), '哔哩哔哩.exe'), ((2, 101), '哔哩哔哩.exe')]
+        for query in ('B 站', '哔哩哔哩', 'Bilibili'):
+            results = search_items(query, [('客户端', r'C:\apps\bilibili.exe')], cfg, opened)
+            assert [r['value'][0] for r in results if r['kind'] == '窗口'] == [1, 2]
+            assert any(r['kind'] == '应用' for r in results)
+            if query == 'B 站':
+                assert any(r['kind'] == '网站' and r['host'] == 'bilibili.com' for r in results)
 
 
 def test_api_crud_in_sandbox():

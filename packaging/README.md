@@ -1,4 +1,4 @@
-# 自律 v1.3.0 构建说明
+# 自律 v1.3.6 构建说明
 
 主程序使用 64 位 Python 3.12、pywebview 和系统自带或单独安装的 Edge WebView2。安装器使用 Windows 的 .NET Framework 4.x C# 编译器。所有构建输入均在仓库中。请在单独克隆的工作区根目录使用 PowerShell，构建输出放在独立目录，保留之前的发布文件。
 
@@ -13,13 +13,18 @@ $py = ".\.venv\Scripts\python.exe"
 
 ## 验证
 
-开发阶段可运行下列命令。界面测试使用 Edge 无头浏览器，要求 Node.js 能找到 playwright-core。最后一项测试只在没有已运行的自律 EXE 时运行，它会创建独立的 Windows 桌面和临时配置，用随机测试密码验证退出流程。无系统托盘的测试桌面会跳过托盘恢复场景。
+开发阶段可运行下列命令。界面测试使用 Edge 无头浏览器，要求 Node.js 能找到 playwright-core。`test_native_topmost.py` 在隔离桌面模拟窗口响应延迟，检查专注桌面能否还原窗口原有的置顶状态。`test_native_bilibili.py` 在隔离桌面模拟哔哩哔哩客户端打开独立播放器，检查播放器的显示和底栏标签。`test_native_popup.py` 在隔离桌面检查独立弹窗的遮挡和必要操作窗口的显示。最后一项测试只在没有已运行的自律 EXE 时运行，它会创建独立的 Windows 桌面和临时配置，用随机测试密码验证退出流程。无系统托盘的测试桌面会跳过托盘恢复场景。
 
 ~~~powershell
 & $py -I -X utf8 .\tests\test_focus_desktop.py
 & $py -I -X utf8 .\tests\test_layout_session.py
 & $py -I -X utf8 .\tests\test_native_layout.py
+& $py -I -X utf8 .\tests\test_system_status.py
 & $py -I -X utf8 .\tests\test_native_shelf.py
+& $py -I -X utf8 .\tests\test_native_topmost.py
+& $py -I -X utf8 .\tests\test_native_bilibili.py
+& $py -I -X utf8 .\tests\test_native_popup.py
+& $py -I -X utf8 .\tests\test_popup_guard.py
 node .\tests\test_focus_ui.cjs
 node .\tests\test_shelf_lock.cjs
 node .\tests\test_workspace.cjs

@@ -122,17 +122,19 @@ class FocusDesktopTests(unittest.TestCase):
         self.tick()
         self.assertTrue(self.ctrl.is_open and self.ctrl.required)
 
-    def test_manual_desktop_returns_to_manual_mode_after_expiry(self):
+    def test_expiry_restores_windows_even_if_desktop_was_already_open(self):
         self.assertTrue(self.api.open_curtain()['ok'])
         self.ctrl.searching = False
         self.api.start_countdown(0)
         self.assertTrue(self.ctrl.required and self.ctrl.searching)
         self.tick(expired=True)
-        self.assertTrue(self.ctrl.is_open)
+        self.assertFalse(self.ctrl.is_open)
         self.assertFalse(self.ctrl.required)
         self.assertTrue(self.windows[0].events.closing[0]())
         self.assertEqual(len(self.windows), 3)
-        self.assertTrue(self.windows[-1].bridge.close()['ok'])
+        self.assertFalse(self.windows[-1].bridge.close()['ok'])
+        for win in self.windows:
+            win.destroy.assert_called_once()
         self.assertFalse(self.ctrl.is_open)
         self.confirm.assert_not_called()
 
@@ -241,6 +243,22 @@ class FocusDesktopTests(unittest.TestCase):
         self.assertFalse(self.ctrl.is_open)
         self.assertFalse(self.api.start_countdown(0)['ok'])
         self.assertFalse(self.api.open_curtain()['ok'])
+
+    def test_shutdown_restores_windows_even_if_notification_cleanup_fails(self):
+        self.api.open_curtain()
+        key = (123, 456)
+        self.ctrl.raised[key] = True
+        self.api._quiet.close.side_effect = OSError('notification restore failed')
+        with patch.object(curtain_win, 'identify', return_value=key), \
+                patch.object(curtain_win, 'g') as gui:
+            with self.assertRaises(OSError):
+                self.api.shutdown()
+            self.api.shutdown()  # event-loop fallback must be harmless
+            gui.SetWindowPos.assert_called_once_with(123, -2, 0, 0, 0, 0, curtain_win.FLAGS)
+        self.api._quiet.close.assert_called_once()
+        self.assertFalse(self.ctrl.is_open)
+        for win in self.windows:
+            win.destroy.assert_called_once()
 
 
 if __name__ == '__main__':

@@ -3,8 +3,9 @@
 <style>
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;display:flex;justify-content:center;align-items:flex-end;background:#12110f;color:#f1efe8;font:12.5px 'Segoe UI Variable Text','Segoe UI','Noto Sans SC','Microsoft YaHei UI',sans-serif;-webkit-font-smoothing:antialiased;user-select:none;overflow:hidden}
-.dock{position:relative;display:flex;align-items:center;gap:4px;height:38px;max-width:calc(100vw - 32px);margin-bottom:5px;padding:4px 6px;border-radius:999px;background:#1b1b18;border:1px solid rgba(241,239,232,.10);box-shadow:0 12px 30px -12px rgba(0,0,0,.7)}
+/* Keep the dock centered until the right-hand status area needs the space. */
+body{margin:0;display:grid;padding:0 6px;grid-template-columns:minmax(0,1fr) minmax(0,max-content) minmax(max-content,1fr);align-items:end;background:#12110f;color:#f1efe8;font:12.5px 'Segoe UI Variable Text','Segoe UI','Noto Sans SC','Microsoft YaHei UI',sans-serif;-webkit-font-smoothing:antialiased;user-select:none;overflow:hidden}
+.dock{grid-column:2;min-width:0;position:relative;display:flex;align-items:center;gap:4px;height:38px;max-width:calc(100vw - 32px);margin-bottom:5px;padding:4px 6px;border-radius:999px;background:#1b1b18;border:1px solid rgba(241,239,232,.10);box-shadow:0 12px 30px -12px rgba(0,0,0,.7)}
 button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:#aba9a0;white-space:nowrap;cursor:pointer;font:inherit;flex:none;transition:background .14s ease,color .14s ease}
 button:hover{background:#262622;color:#f1efe8}
 button:focus-visible{outline:1px solid #d2b98e;outline-offset:-1px}
@@ -42,7 +43,7 @@ button:disabled{opacity:.58;cursor:default}
 #lock svg,#recall svg,.tab svg{width:15px;height:15px;flex:none}
 #lock-count{font-variant-numeric:tabular-nums;font-size:12px;font-weight:600}
 #recall{width:30px;padding:0;background:rgba(210,185,142,.1)}
-@media(min-width:760px){
+@media(min-width:851px){
  #recall{width:auto;padding:0 10px;gap:5px}
  #recall::after{content:"回到布局"}
 }
@@ -55,15 +56,25 @@ button:disabled{opacity:.58;cursor:default}
 #exit{color:#cfcdc4}
 #prev,#next{padding:0 6px;font-size:16px;color:#a3a197;line-height:1;height:26px}
 #sep{width:1px;height:16px;background:rgba(241,239,232,.12);margin:0 2px;flex:none}
+#system-status{grid-column:3;justify-self:end;display:flex;align-items:center;margin:0 0 5px 6px;height:38px;padding:0 4px;border-radius:999px;background:#1b1b18;border:1px solid rgba(241,239,232,.10);color:#f1efe8;font-variant-numeric:tabular-nums}
+#system-status button{width:30px;padding:0;color:inherit}
+#system-status button:hover{background:#393932}
+#system-status svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#battery{display:flex;align-items:center;gap:4px;padding:0 5px;font-size:12px}
+#battery svg{width:21px}
+#clock{padding:0 7px;font-size:13px}
+@media(max-width:1024px){#notice{display:none}}
+@media(max-width:750px){#battery{display:none}}
+@media(max-width:640px){#clock{display:none}}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){.tab .mark{animation:none!important}}
 @media(max-width:750px){
  .dock{max-width:calc(100vw - 12px);gap:2px;padding:4px 5px}
  .tab .name{max-width:96px;padding-left:9px}
  #search,#lock,#ai,#exit{padding:0 8px}
- #notice,#empty{display:none}
+ #empty{display:none}
 }
-@media(max-width:505px){
+@media(max-width:540px){
  #search span,#ai span{display:none}
  #ai::after{content:"AI"}
  #sep{display:none}
@@ -71,11 +82,18 @@ button:disabled{opacity:.58;cursor:default}
  #lock,#ai,#exit{padding:0 6px}
  .tab .name{max-width:80px}
 }
-@media(max-width:390px){
+@media(max-width:440px){
  #lock svg,#prev,#next{display:none}
  #exit,#lock,#ai{padding:0 5px}
  #lock{gap:3px}
  .tab .name{max-width:65px}
+}
+@media(max-width:360px){
+ body{padding:0 2px}
+ #system-status{margin-left:2px;padding:0 1px}
+ #system-status button{width:26px}
+ #exit,#lock,#ai{padding:0 4px}
+ #search{padding:0 6px}
 }
 </style></head>
 <body>
@@ -95,14 +113,63 @@ button:disabled{opacity:.58;cursor:default}
   <button id="exit" hidden></button>
   <span id="feedback" role="status" hidden></span>
 </div>
+<div id="system-status" role="group" aria-label="系统状态">
+  <button id="network" aria-label="网络 · 打开快速设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></svg></button>
+  <button id="volume" aria-label="音量 · 打开快速设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path d="M16 10a2.5 2.5 0 1 1 4 2l-1.5 1.5M18.5 17h.01"/></svg></button>
+  <span id="battery" hidden><svg viewBox="0 0 24 20" aria-hidden="true"><rect x="1" y="4" width="19" height="12" rx="2.5"/><path d="M23 9v2"/><rect id="charge" x="3" y="6" height="8" rx="1" fill="currentColor" stroke="none"/></svg><span></span></span>
+  <time id="clock"></time>
+</div>
 <script>
 const $=id=>document.getElementById(id),bridge=()=>window.pywebview.api,tabs=$('tabs')
+const networkIcons={
+ wifi:['Wi-Fi','M2 8a16 16 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 20h.01'],
+ wired:['有线网络','M3 4h18v12H3ZM12 16v4M7 20h10'],
+ offline:['网络未连接','M3 3l18 18M2 8a16 16 0 0 1 4-2m5-1a16 16 0 0 1 11 3M5.5 12a10 10 0 0 1 4-2m6 0 3 2M9 16a5 5 0 0 1 4-1M12 20h.01'],
+ unknown:['网络状态未知','M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18']
+}
+const volumeIcons={
+ muted:['已静音','M16 10l5 5m0-5-5 5'],
+ low:['音量较低','M16 10q2 2 0 4'],
+ medium:['音量适中','M15 10q2 2 0 4M17.5 7.5q4.5 4.5 0 9'],
+ high:['音量较高','M15 10q2 2 0 4M17.5 7.5q4.5 4.5 0 9M20 5q6 7 0 14'],
+ unknown:['音量未知','M16 10a2.5 2.5 0 1 1 4 2l-1.5 1.5M18.5 17h.01']
+}
+let systemStamp=''
+function drawSystem(status){
+ status=status||{}
+ const clock=status.clock||new Date().toTimeString().slice(0,5)
+ const stamp=JSON.stringify([status.network,status.volume,status.battery,clock])
+ if(stamp===systemStamp)return
+ systemStamp=stamp
+ for(const [id,icons] of [['network',networkIcons],['volume',volumeIcons]]){
+  const [label,path]=icons[status[id]]||icons.unknown
+  const button=$(id)
+  button.querySelector('path:last-child').setAttribute('d',path)
+  button.title=label+' · 打开快速设置'
+  button.setAttribute('aria-label',button.title)
+ }
+ const battery=$('battery')
+ battery.hidden=status.battery==null
+ if(!battery.hidden){
+  $('charge').setAttribute('width',15*status.battery/100)
+  battery.querySelector('span').textContent=status.battery+'%'
+ }
+ $('clock').textContent=clock
+}
+drawSystem()
+for(const id of ['network','volume']){
+ $(id).onclick=async()=>{
+  try{if((await bridge().quick_settings(id))?.ok)return}catch{}
+  warn('请按 Win + A 打开快速设置')
+ }
+}
 let last='',selected='',seenNote='',locked=false,lockable=0,busy=false,revision=0,required=null
 function bounds(){
  const overflow=tabs.scrollWidth>tabs.clientWidth+1
  $('prev').hidden=$('next').hidden=!overflow
 }
 function draw(s){
+ drawSystem(s.systemStatus)
  if(required!==!!s.required){
   required=!!s.required
   const label=required?'搜索':'添加'
@@ -150,6 +217,7 @@ function draw(s){
   const el=document.createElement('div'),go=document.createElement('button'),x=document.createElement('button')
   el.className='tab'+(t.active?' active':'')+(t.opened?' live':'')+(t.locked?' locked':'')
   go.className='name';go.title=t.title+' · '+(pinned?'已固定':'本次可用')
+  if(t.active&&!t.locked)go.title+=' · 再点收起'
   const dot=document.createElement('span');dot.className='mark'
   const label=document.createElement('span');label.className='t';label.textContent=t.title+(t.pending?'…':'')
   el.dataset.state=t.status||''

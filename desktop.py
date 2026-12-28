@@ -37,7 +37,7 @@ class Tray:
         self.thread=threading.Thread(target=self.loop,daemon=True)
         self.thread.start()
     def notify(self):
-        nid=(self.hwnd,1,gui.NIF_ICON|gui.NIF_MESSAGE|gui.NIF_TIP,CLICK,self.icon,'自律 v1.3 · 双击打开')
+        nid=(self.hwnd,1,gui.NIF_ICON|gui.NIF_MESSAGE|gui.NIF_TIP,CLICK,self.icon,'自律 v1.3.6 · 双击打开')
         gui.Shell_NotifyIcon(gui.NIM_ADD,nid)
         self.ready=True
     def cleanup(self):
